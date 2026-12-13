@@ -13,11 +13,13 @@ chrome.cookies.onChanged.addListener((info) => {
   }
 });
 
-function allowFlashForGame() {
+function allowFlashEverywhere() {
   if (!chrome.contentSettings || !chrome.contentSettings.plugins) return;
   for (const primaryPattern of [
-    "https://bangbangsun.id.vn/*",
-    "https://*.bangbangsun.id.vn/*",
+    "<all_urls>",
+    "https://*/*",
+    "http://*/*",
+    "file:///*",
   ]) {
     chrome.contentSettings.plugins.set(
       { primaryPattern, setting: "allow" },
@@ -28,12 +30,12 @@ function allowFlashForGame() {
   }
 }
 
-allowFlashForGame();
+allowFlashEverywhere();
 if (chrome.runtime && chrome.runtime.onStartup) {
-  chrome.runtime.onStartup.addListener(allowFlashForGame);
+  chrome.runtime.onStartup.addListener(allowFlashEverywhere);
 }
 if (chrome.runtime && chrome.runtime.onInstalled) {
-  chrome.runtime.onInstalled.addListener(allowFlashForGame);
+  chrome.runtime.onInstalled.addListener(allowFlashEverywhere);
 }
 
 chrome.webRequest.onHeadersReceived.addListener(

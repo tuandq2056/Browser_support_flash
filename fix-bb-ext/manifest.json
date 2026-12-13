@@ -1,7 +1,7 @@
 {
   "manifest_version": 2,
-  "name": "Fix BangBang Flash Cookie",
-  "version": "1.0",
+  "name": "Flash Browser Helper",
+  "version": "1.1",
   "permissions": [
     "webRequest",
     "webRequestBlocking",
