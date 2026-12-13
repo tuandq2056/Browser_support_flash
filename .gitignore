@@ -1,0 +1,17 @@
+# User profile, login sessions, cookies, Flash LSOs (#SharedObjects), and cache
+profile/
+
+# Large Chromium 87 + PepperFlash binaries (>100MB GitHub limit)
+chromium-browser*/
+cr87_pkg
+*.zip
+*.tar.gz
+*.tar.xz
+*.deb
+
+# Runtime logs and temp files
+*.log
+*.tmp
+.DS_Store
+*~
+*.swp

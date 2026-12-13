@@ -1,0 +1,15 @@
+{
+  "manifest_version": 2,
+  "name": "Fix BangBang Flash Cookie",
+  "version": "1.0",
+  "permissions": [
+    "webRequest",
+    "webRequestBlocking",
+    "cookies",
+    "contentSettings",
+    "*://*.bangbangsun.id.vn/*"
+  ],
+  "background": {
+    "scripts": ["bg.js"]
+  }
+}
