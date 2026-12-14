@@ -57,35 +57,14 @@ document.getElementById("presetRight5").addEventListener("click", () => applyPre
 document.getElementById("pickBtn").addEventListener("click", async () => {
   const tab = await getActiveTab();
   if (!tab) return;
-  statusEl.textContent = "Hãy click 1 lần vào vị trí muốn auto trên tab...";
-  chrome.tabs.executeScript(
-    tab.id,
-    {
-      code: `(() => {
-        const old = document.getElementById("__flash_pick_overlay");
-        if (old) old.remove();
-        const ov = document.createElement("div");
-        ov.id = "__flash_pick_overlay";
-        ov.style.cssText = "position:fixed;inset:0;z-index:2147483647;cursor:crosshair;background:rgba(0,0,0,0.12);";
-        ov.addEventListener("mousedown", (e) => {
-          e.preventDefault();
-          e.stopPropagation();
-          const x = Math.round(e.clientX);
-          const y = Math.round(e.clientY);
-          ov.remove();
-          chrome.storage.local.set({ x, y });
-        }, { capture: true, once: true });
-        document.documentElement.appendChild(ov);
-      })();`,
-    },
-    () => {
-      if (chrome.runtime.lastError) {
-        statusEl.innerHTML = `<span class="err">Không thể chọn trên tab này: ${chrome.runtime.lastError.message}</span>`;
-      } else {
-        window.close();
-      }
+  statusEl.textContent = "Đang mở bảng chọn điểm trên tab...";
+  chrome.tabs.executeScript(tab.id, { file: "picker_hud.js" }, () => {
+    if (chrome.runtime.lastError) {
+      statusEl.innerHTML = `<span class="err">Không thể chọn trên tab này: ${chrome.runtime.lastError.message}</span>`;
+    } else {
+      window.close();
     }
-  );
+  });
 });
 
 startBtn.addEventListener("click", async () => {

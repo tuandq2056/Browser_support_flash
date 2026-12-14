@@ -136,23 +136,70 @@ async function trustedClick(tabId, x, y) {
     type: "mouseMoved",
     x,
     y,
+    buttons: 0,
   });
-  await sleep(20);
+  await sleep(25);
   await dbgSend(tabId, "Input.dispatchMouseEvent", {
     type: "mousePressed",
     x,
     y,
     button: "left",
+    buttons: 1,
     clickCount: 1,
   });
-  await sleep(40);
+  await sleep(45);
   await dbgSend(tabId, "Input.dispatchMouseEvent", {
     type: "mouseReleased",
     x,
     y,
     button: "left",
+    buttons: 0,
     clickCount: 1,
   });
+}
+
+function notifyHud(tabId, payload) {
+  if (tabId == null) return;
+  const json = JSON.stringify(payload);
+  chrome.tabs.executeScript(
+    tabId,
+    { code: `if (window.__flashHudUpdate) window.__flashHudUpdate(${json});` },
+    () => {
+      void chrome.runtime.lastError;
+    }
+  );
+}
+
+function ensureOverlayMarker(tabId, x, y, total) {
+  chrome.tabs.executeScript(
+    tabId,
+    {
+      code: `(() => {
+        if (window.__flashHudUpdate) return;
+        let s = document.getElementById("__flash_autoclick_style");
+        if (!s) {
+          s = document.createElement("style");
+          s.id = "__flash_autoclick_style";
+          s.textContent = "@keyframes __flashPulse{0%{transform:translate(-50%,-50%) scale(0.4);opacity:1}100%{transform:translate(-50%,-50%) scale(2.4);opacity:0}}";
+          document.head.appendChild(s);
+        }
+        window.__flashHudUpdate = (ev) => {
+          if (ev.kind !== "pulse") return;
+          const r = document.createElement("div");
+          r.style.cssText = "position:fixed;left:"+ev.x+"px;top:"+ev.y+"px;width:28px;height:28px;border-radius:50%;border:3px solid #ffd166;box-shadow:0 0 14px #ff9f43;z-index:2147483647;pointer-events:none;animation:__flashPulse 0.55s ease-out forwards;";
+          document.documentElement.appendChild(r);
+          const t = document.createElement("div");
+          t.style.cssText = "position:fixed;left:"+(ev.x+14)+"px;top:"+(ev.y-20)+"px;padding:2px 6px;border-radius:4px;background:rgba(24,26,32,0.9);color:#7bed9f;font:700 11px system-ui;z-index:2147483647;pointer-events:none;";
+          t.textContent = ev.done + "/" + ev.total;
+          document.documentElement.appendChild(t);
+          setTimeout(() => { r.remove(); t.remove(); }, 600);
+        };
+      })();`,
+    },
+    () => {
+      void chrome.runtime.lastError;
+    }
+  );
 }
 
 function updateBadge() {
@@ -175,6 +222,7 @@ async function runAutoClick({ tabId, x, y, total, delayMs }) {
   clickState.y = Math.round(y);
   clickState.lastError = "";
   updateBadge();
+  ensureOverlayMarker(tabId, clickState.x, clickState.y, total);
 
   try {
     await dbgAttach(tabId);
@@ -183,6 +231,13 @@ async function runAutoClick({ tabId, x, y, total, delayMs }) {
       await trustedClick(tabId, clickState.x, clickState.y);
       clickState.done = i;
       updateBadge();
+      notifyHud(tabId, {
+        kind: "pulse",
+        done: i,
+        total,
+        x: clickState.x,
+        y: clickState.y,
+      });
       if (i < total && clickState.running) {
         await sleep(delayMs);
       }
@@ -192,6 +247,14 @@ async function runAutoClick({ tabId, x, y, total, delayMs }) {
   } finally {
     clickState.running = false;
     updateBadge();
+    notifyHud(tabId, {
+      kind: "done",
+      done: clickState.done,
+      total,
+      x: clickState.x,
+      y: clickState.y,
+      error: clickState.lastError,
+    });
     await dbgDetach(tabId);
   }
 }
@@ -247,7 +310,7 @@ if (chrome.commands && chrome.commands.onCommand) {
   });
 }
 
-chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
+chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   if (!msg || !msg.type) return;
   if (msg.type === "getStatus") {
     sendResponse({ ...clickState });
@@ -259,9 +322,14 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
     sendResponse({ ok: true });
     return;
   }
-  if (msg.type === "startAutoClick") {
+  if (msg.type === "startAutoClick" || msg.type === "startAutoClickFromTab") {
+    const tabId = msg.tabId || (sender && sender.tab && sender.tab.id);
+    if (!tabId) {
+      sendResponse({ ok: false });
+      return;
+    }
     runAutoClick({
-      tabId: msg.tabId,
+      tabId,
       x: msg.x,
       y: msg.y,
       total: Math.max(1, Number(msg.total) || 30),
