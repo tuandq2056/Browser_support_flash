@@ -47,6 +47,7 @@ COMMON_FLAGS := \
   --enable-native-gpu-memory-buffers \
   --force-device-scale-factor=1 \
   --allow-outdated-plugins \
+  --silent-debugger-extension-api \
   --disable-features=FlashDeprecationWarning,DisallowExtensionsToSetPluginContentSettings,DisallowWildcardsInPluginContentSettings,MediaRouter,OptimizationHints,AutofillServerCommunication,PreloadMediaEngagementData,HardwareMediaKeyHandling,NetworkTimeServiceQuerying \
   --disable-extensions-except="$(EXT_DIR)" \
   --load-extension="$(EXT_DIR)" \
@@ -60,6 +61,13 @@ define CHECK_BIN
 		echo "Error: Chromium 87 / PepperFlash binary not found in $(BASE_DIR)."; \
 		echo "Run 'make setup' first."; \
 		exit 1; \
+	fi
+endef
+
+define PREPARE_PROFILE
+	@if ! pgrep -f "$(CHROME_BIN)" >/dev/null 2>&1; then \
+		mkdir -p "$(PROFILE_DIR)/Default"; \
+		python3 -c 'import json, os; p = "$(PROFILE_DIR)/Default/Preferences"; d = json.load(open(p)) if os.path.exists(p) else {}; d.setdefault("profile", {}).setdefault("default_content_setting_values", {})["plugins"] = 1; d.setdefault("plugins", {}).update({"allow_outdated": True, "run_all_flash_in_allow_mode": True}); json.dump(d, open(p, "w"))'; \
 	fi
 endef
 
@@ -85,22 +93,27 @@ setup: ## Ghép & giải nén gói cr87_pkg (Chromium 87 + PepperFlash)
 
 run: ## Mở trình duyệt Flash đầy đủ (mặc định; truyền URL=... để mở thẳng trang)
 	$(CHECK_BIN)
+	$(PREPARE_PROFILE)
 	@"$(CHROME_BIN)" $(COMMON_FLAGS) $(if $(URL),"$(URL)")
 
 app: ## Mở cửa sổ app gọn (truyền URL=... hoặc mặc định mở BangBangSun)
 	$(CHECK_BIN)
+	$(PREPARE_PROFILE)
 	@"$(CHROME_BIN)" $(COMMON_FLAGS) --app="$(if $(URL),$(URL),$(BB_URL))"
 
 bangbang: ## Mở nhanh cửa sổ game BangBangSun
 	$(CHECK_BIN)
+	$(PREPARE_PROFILE)
 	@"$(CHROME_BIN)" $(COMMON_FLAGS) --app="$(BB_URL)"
 
 fps60: ## Mở cửa sổ game BangBangSun ở chế độ 60 FPS (nếu server hỗ trợ)
 	$(CHECK_BIN)
+	$(PREPARE_PROFILE)
 	@"$(CHROME_BIN)" $(COMMON_FLAGS) --app="$(BB_URL)/?fps=60"
 
 sw: ## Chạy dự phòng bằng CPU rendering (swiftshader) nếu lỗi GPU
 	$(CHECK_BIN)
+	$(PREPARE_PROFILE)
 	@"$(CHROME_BIN)" $(COMMON_FLAGS) --use-gl=swiftshader $(if $(URL),"$(URL)")
 
 kill: ## Tắt sạch các tiến trình Chromium 87 đang chạy ngầm

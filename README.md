@@ -3,7 +3,8 @@
 Trình duyệt Chromium 87 + PepperFlash `34.0.0.137` gọn nhẹ, tối ưu cho **tất cả các webgame / file `.swf` Flash** trên Linux (X11 / XWayland).
 
 ## Tính năng chính
-- **Tự động bật Flash cho mọi trang web & file `.swf` cục bộ** (`<all_urls>`, `http://*/*`, `https://*/*`, `file:///*`) ngay khi khởi động, tắt cảnh báo hết hạn Flash.
+- **Tự động bật Flash vĩnh viễn cho mọi trang web & file `.swf` cục bộ** (`plugins = 1`, `run_all_flash_in_allow_mode = true`, và `contentSettings` `allow` cho `<all_urls>`) ngay khi khởi động, tắt cảnh báo hết hạn Flash.
+- **Tích hợp sẵn Flash Auto Clicker trong trình duyệt** (icon extension trên toolbar hoặc phím tắt `Alt+Shift+Q` / `Alt+Shift+W` / `Alt+Shift+X`), gửi trusted mouse event trực tiếp vào PepperFlash.
 - **Sửa lỗi hiển thị ô vuông `[X]` ở font FTE/TLF** (thường gặp trong khung chat / UI webgame Flash) bằng `fonts.conf` cô lập, ưu tiên family Windows/CJK ở index `0` cho Pango/PepperFlash.
 - **Tối ưu hiệu năng & cắt dịch vụ nền**: tắt sync, translate, crashpad, breakpad, component updater, media router, background throttling; bật GPU/OOP rasterization và zero-copy.
 - **Tích hợp sẵn fix Cookie / SameSite** cho các game cần bypass cross-site cookie (ví dụ `bangbangsun.id.vn`).

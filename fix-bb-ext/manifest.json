@@ -1,14 +1,35 @@
 {
   "manifest_version": 2,
   "name": "Flash Browser Helper",
-  "version": "1.1",
+  "version": "1.3",
   "permissions": [
     "webRequest",
     "webRequestBlocking",
     "cookies",
     "contentSettings",
+    "debugger",
+    "activeTab",
+    "storage",
     "*://*.bangbangsun.id.vn/*"
   ],
+  "browser_action": {
+    "default_title": "Flash Auto Clicker",
+    "default_popup": "popup.html"
+  },
+  "commands": {
+    "run-left5": {
+      "suggested_key": { "default": "Alt+Shift+Q" },
+      "description": "Auto click Che tao 5 lan (Xu khoa 40) x30"
+    },
+    "run-right5": {
+      "suggested_key": { "default": "Alt+Shift+W" },
+      "description": "Auto click Che tao 5 lan (Xu 90) x30"
+    },
+    "stop-click": {
+      "suggested_key": { "default": "Alt+Shift+X" },
+      "description": "Dung Auto Click ngay"
+    }
+  },
   "background": {
     "scripts": ["bg.js"]
   }
