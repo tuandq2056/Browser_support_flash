@@ -12,20 +12,36 @@ const PRESETS = {
   right5: { rx: 609.5 / 1024, ry: (432.5 - 55) / 521 },
 };
 
-function savePrefs() {
-  chrome.storage.local.set({
-    x: Number(posXEl.value),
-    y: Number(posYEl.value),
+let savedCoords = { x: null, y: null, sx: null, sy: null };
+
+function savePrefs(clearScreen = false) {
+  const x = Number(posXEl.value);
+  const y = Number(posYEl.value);
+  const data = {
+    x,
+    y,
     count: Number(countEl.value),
     delayMs: Number(delayEl.value),
-  });
+  };
+  if (clearScreen) {
+    savedCoords = { x, y, sx: null, sy: null };
+    data.sx = null;
+    data.sy = null;
+  }
+  chrome.storage.local.set(data);
 }
 
-chrome.storage.local.get(["x", "y", "count", "delayMs"], (res) => {
+chrome.storage.local.get(["x", "y", "sx", "sy", "count", "delayMs"], (res) => {
   if (typeof res.x === "number") posXEl.value = res.x;
   if (typeof res.y === "number") posYEl.value = res.y;
   if (typeof res.count === "number") countEl.value = res.count;
   if (typeof res.delayMs === "number") delayEl.value = res.delayMs;
+  savedCoords = {
+    x: typeof res.x === "number" ? res.x : null,
+    y: typeof res.y === "number" ? res.y : null,
+    sx: typeof res.sx === "number" ? res.sx : null,
+    sy: typeof res.sy === "number" ? res.sy : null,
+  };
 });
 
 function getActiveTab() {
@@ -45,7 +61,7 @@ async function applyPreset(key) {
       const { w, h } = results[0];
       posXEl.value = Math.round(PRESETS[key].rx * w);
       posYEl.value = Math.round(PRESETS[key].ry * h);
-      savePrefs();
+      savePrefs(true);
       statusEl.textContent = `Đã đặt toạ độ (${posXEl.value}, ${posYEl.value}) theo khung ${w}×${h}.`;
     }
   );
@@ -68,14 +84,23 @@ document.getElementById("pickBtn").addEventListener("click", async () => {
 });
 
 startBtn.addEventListener("click", async () => {
-  savePrefs();
+  const x = Number(posXEl.value);
+  const y = Number(posYEl.value);
+  const useSavedScreen =
+    savedCoords.x === x &&
+    savedCoords.y === y &&
+    typeof savedCoords.sx === "number" &&
+    typeof savedCoords.sy === "number";
+  savePrefs(!useSavedScreen);
   const tab = await getActiveTab();
   if (!tab) return;
   chrome.runtime.sendMessage({
     type: "startAutoClick",
     tabId: tab.id,
-    x: Number(posXEl.value),
-    y: Number(posYEl.value),
+    x,
+    y,
+    sx: useSavedScreen ? savedCoords.sx : undefined,
+    sy: useSavedScreen ? savedCoords.sy : undefined,
     total: Number(countEl.value),
     delayMs: Number(delayEl.value),
   });

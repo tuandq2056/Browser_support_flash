@@ -81,7 +81,9 @@ chrome.webRequest.onBeforeSendHeaders.addListener(
   ["blocking", "requestHeaders", "extraHeaders"]
 );
 
-// === Built-in Trusted Flash Auto Clicker (via chrome.debugger Input.dispatchMouseEvent) ===
+// === Built-in OS-level Flash Auto Clicker (Native Messaging -> /dev/uinput) ===
+const NATIVE_HOST = "com.flashbrowser.autoclick";
+
 const clickState = {
   running: false,
   tabId: null,
@@ -97,64 +99,62 @@ function sleep(ms) {
   return new Promise((r) => setTimeout(r, ms));
 }
 
-function dbgAttach(tabId) {
+function connectNativeMouse() {
   return new Promise((resolve, reject) => {
-    chrome.debugger.attach({ tabId }, "1.3", () => {
-      if (chrome.runtime.lastError) {
-        reject(new Error(chrome.runtime.lastError.message));
-      } else {
-        resolve();
+    let port;
+    try {
+      port = chrome.runtime.connectNative(NATIVE_HOST);
+    } catch (e) {
+      return reject(e);
+    }
+    let settled = false;
+    const onDisconnect = () => {
+      if (!settled) {
+        settled = true;
+        const msg = chrome.runtime.lastError
+          ? chrome.runtime.lastError.message
+          : "Native host disconnected";
+        reject(new Error(msg));
       }
-    });
+    };
+    const onMsg = (resp) => {
+      if (!settled) {
+        settled = true;
+        port.onDisconnect.removeListener(onDisconnect);
+        port.onMessage.removeListener(onMsg);
+        if (resp && resp.ok) resolve(port);
+        else reject(new Error((resp && resp.error) || "uinput init failed"));
+      }
+    };
+    port.onDisconnect.addListener(onDisconnect);
+    port.onMessage.addListener(onMsg);
+    port.postMessage({ cmd: "ping" });
   });
 }
 
-function dbgDetach(tabId) {
-  return new Promise((resolve) => {
-    if (tabId == null) return resolve();
-    chrome.debugger.detach({ tabId }, () => {
-      void chrome.runtime.lastError;
-      resolve();
-    });
-  });
-}
-
-function dbgSend(tabId, method, params) {
+function nativeClick(port, sx, sy, screenW, screenH) {
   return new Promise((resolve, reject) => {
-    chrome.debugger.sendCommand({ tabId }, method, params, (res) => {
-      if (chrome.runtime.lastError) {
-        reject(new Error(chrome.runtime.lastError.message));
-      } else {
-        resolve(res);
-      }
+    const onDisconnect = () => {
+      const msg = chrome.runtime.lastError
+        ? chrome.runtime.lastError.message
+        : "Native host disconnected";
+      reject(new Error(msg));
+    };
+    const onMsg = (resp) => {
+      port.onDisconnect.removeListener(onDisconnect);
+      port.onMessage.removeListener(onMsg);
+      if (resp && resp.ok) resolve();
+      else reject(new Error((resp && resp.error) || "Click failed"));
+    };
+    port.onDisconnect.addListener(onDisconnect);
+    port.onMessage.addListener(onMsg);
+    port.postMessage({
+      cmd: "click",
+      x: Math.round(sx),
+      y: Math.round(sy),
+      screenW: Math.round(screenW || 1920),
+      screenH: Math.round(screenH || 1080),
     });
-  });
-}
-
-async function trustedClick(tabId, x, y) {
-  await dbgSend(tabId, "Input.dispatchMouseEvent", {
-    type: "mouseMoved",
-    x,
-    y,
-    buttons: 0,
-  });
-  await sleep(25);
-  await dbgSend(tabId, "Input.dispatchMouseEvent", {
-    type: "mousePressed",
-    x,
-    y,
-    button: "left",
-    buttons: 1,
-    clickCount: 1,
-  });
-  await sleep(45);
-  await dbgSend(tabId, "Input.dispatchMouseEvent", {
-    type: "mouseReleased",
-    x,
-    y,
-    button: "left",
-    buttons: 0,
-    clickCount: 1,
   });
 }
 
@@ -170,7 +170,7 @@ function notifyHud(tabId, payload) {
   );
 }
 
-function ensureOverlayMarker(tabId, x, y, total) {
+function ensureOverlayMarker(tabId) {
   chrome.tabs.executeScript(
     tabId,
     {
@@ -202,6 +202,33 @@ function ensureOverlayMarker(tabId, x, y, total) {
   );
 }
 
+function resolveTabScreenCoords(tabId, clientX, clientY) {
+  return new Promise((resolve) => {
+    chrome.tabs.executeScript(
+      tabId,
+      {
+        code: `(() => {
+          const border = Math.round((window.outerWidth - window.innerWidth) / 2);
+          const topBar = window.outerHeight - window.innerHeight - border;
+          return {
+            sx: Math.round(window.screenX + border + ${Math.round(clientX)}),
+            sy: Math.round(window.screenY + Math.max(0, topBar) + ${Math.round(clientY)}),
+            sw: window.screen.width,
+            sh: window.screen.height,
+          };
+        })()`,
+      },
+      (res) => {
+        if (chrome.runtime.lastError || !res || !res[0]) {
+          resolve({ sx: clientX, sy: clientY, sw: 1920, sh: 1080 });
+        } else {
+          resolve(res[0]);
+        }
+      }
+    );
+  });
+}
+
 function updateBadge() {
   if (clickState.running) {
     chrome.browserAction.setBadgeText({ text: `${clickState.done}` });
@@ -211,7 +238,7 @@ function updateBadge() {
   }
 }
 
-async function runAutoClick({ tabId, x, y, total, delayMs }) {
+async function runAutoClick({ tabId, x, y, sx, sy, screenW, screenH, total, delayMs }) {
   if (clickState.running) return;
   clickState.running = true;
   clickState.tabId = tabId;
@@ -222,13 +249,26 @@ async function runAutoClick({ tabId, x, y, total, delayMs }) {
   clickState.y = Math.round(y);
   clickState.lastError = "";
   updateBadge();
-  ensureOverlayMarker(tabId, clickState.x, clickState.y, total);
+  ensureOverlayMarker(tabId);
 
+  let port = null;
   try {
-    await dbgAttach(tabId);
+    let targetSX = sx;
+    let targetSY = sy;
+    let sw = screenW;
+    let sh = screenH;
+    if (typeof targetSX !== "number" || typeof targetSY !== "number") {
+      const mapped = await resolveTabScreenCoords(tabId, clickState.x, clickState.y);
+      targetSX = mapped.sx;
+      targetSY = mapped.sy;
+      sw = mapped.sw;
+      sh = mapped.sh;
+    }
+
+    port = await connectNativeMouse();
     for (let i = 1; i <= total; i++) {
       if (!clickState.running) break;
-      await trustedClick(tabId, clickState.x, clickState.y);
+      await nativeClick(port, targetSX, targetSY, sw, sh);
       clickState.done = i;
       updateBadge();
       notifyHud(tabId, {
@@ -245,6 +285,11 @@ async function runAutoClick({ tabId, x, y, total, delayMs }) {
   } catch (err) {
     clickState.lastError = err && err.message ? err.message : String(err);
   } finally {
+    if (port) {
+      try {
+        port.disconnect();
+      } catch (_e) {}
+    }
     clickState.running = false;
     updateBadge();
     notifyHud(tabId, {
@@ -255,16 +300,8 @@ async function runAutoClick({ tabId, x, y, total, delayMs }) {
       y: clickState.y,
       error: clickState.lastError,
     });
-    await dbgDetach(tabId);
   }
 }
-
-chrome.debugger.onDetach.addListener((source) => {
-  if (clickState.running && source.tabId === clickState.tabId) {
-    clickState.running = false;
-    updateBadge();
-  }
-});
 
 const PRESETS = {
   left5: { rx: 451.5 / 1024, ry: (433.5 - 55) / 521 },
@@ -332,6 +369,10 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       tabId,
       x: msg.x,
       y: msg.y,
+      sx: typeof msg.sx === "number" ? msg.sx : undefined,
+      sy: typeof msg.sy === "number" ? msg.sy : undefined,
+      screenW: msg.screenW,
+      screenH: msg.screenH,
       total: Math.max(1, Number(msg.total) || 30),
       delayMs: Math.max(100, Number(msg.delayMs) || 1000),
     });

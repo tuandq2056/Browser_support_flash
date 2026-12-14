@@ -65,6 +65,9 @@ define CHECK_BIN
 endef
 
 define PREPARE_PROFILE
+	@mkdir -p "$(PROFILE_DIR)/NativeMessagingHosts"
+	@python3 -c 'import hashlib, json, os; ext = os.path.realpath("$(EXT_DIR)"); eid = "".join(chr(ord("a") + int(c, 16)) for c in hashlib.sha256(ext.encode()).hexdigest()[:32]); m = {"name": "com.flashbrowser.autoclick", "description": "Flash Browser uinput click host", "path": os.path.join(ext, "native_click_host.py"), "type": "stdio", "allowed_origins": [f"chrome-extension://{eid}/"]}; json.dump(m, open("$(PROFILE_DIR)/NativeMessagingHosts/com.flashbrowser.autoclick.json", "w"), indent=2)'
+	@chmod +x "$(EXT_DIR)/native_click_host.py"
 	@if ! pgrep -f "$(CHROME_BIN)" >/dev/null 2>&1; then \
 		mkdir -p "$(PROFILE_DIR)/Default"; \
 		python3 -c 'import json, os; p = "$(PROFILE_DIR)/Default/Preferences"; d = json.load(open(p)) if os.path.exists(p) else {}; d.setdefault("profile", {}).setdefault("default_content_setting_values", {})["plugins"] = 1; d.setdefault("plugins", {}).update({"allow_outdated": True, "run_all_flash_in_allow_mode": True}); json.dump(d, open(p, "w"))'; \

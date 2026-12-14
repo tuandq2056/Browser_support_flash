@@ -25,25 +25,21 @@
   root.id = ROOT_ID;
   root.style.cssText = "position:fixed;inset:0;z-index:2147483647;pointer-events:none;font-family:system-ui,sans-serif;";
 
-  // Fullscreen picker layer (active only during picking)
   const pickerLayer = document.createElement("div");
   pickerLayer.style.cssText = "position:fixed;inset:0;cursor:crosshair;background:rgba(0,0,0,0.16);pointer-events:auto;";
 
-  // Live hover crosshair + coordinates badge
   const hoverBadge = document.createElement("div");
   hoverBadge.style.cssText = "position:fixed;padding:4px 8px;border-radius:6px;background:rgba(20,22,28,0.92);color:#ffd166;font-size:12px;font-weight:700;border:1px solid #f7b731;pointer-events:none;transform:translate(14px,14px);white-space:nowrap;";
   hoverBadge.textContent = "Rê chuột tới nút cần bấm rồi click 1 cái";
 
-  // Fixed target crosshair marker (pointer-events:none so real/trusted clicks pass through!)
   const marker = document.createElement("div");
   marker.style.cssText = "display:none;position:fixed;width:28px;height:28px;border-radius:50%;border:2.5px solid #ff5722;box-shadow:0 0 12px rgba(255,87,34,0.9),inset 0 0 6px rgba(255,193,7,0.7);background:rgba(255,87,34,0.16);pointer-events:none;transform:translate(-50%,-50%);animation:__flashTargetBeat 1.2s ease-in-out infinite;";
   const dot = document.createElement("div");
   dot.style.cssText = "position:absolute;left:50%;top:50%;width:6px;height:6px;border-radius:50%;background:#ffeb3b;transform:translate(-50%,-50%);";
   marker.appendChild(dot);
 
-  // Floating HUD control panel (top-right, pointer-events:auto)
   const hud = document.createElement("div");
-  hud.style.cssText = "position:fixed;top:12px;right:12px;width:305px;padding:12px;border-radius:10px;background:rgba(24,26,32,0.96);color:#e8eaed;border:1px solid #3c4252;box-shadow:0 8px 28px rgba(0,0,0,0.55);pointer-events:auto;font-size:12px;";
+  hud.style.cssText = "position:fixed;top:12px;right:12px;width:315px;padding:12px;border-radius:10px;background:rgba(24,26,32,0.96);color:#e8eaed;border:1px solid #3c4252;box-shadow:0 8px 28px rgba(0,0,0,0.55);pointer-events:auto;font-size:12px;";
   hud.innerHTML = `
     <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
       <strong style="color:#f7b731;font-size:13px;">🎯 Flash Auto Clicker</strong>
@@ -58,6 +54,7 @@
         <input id="__fh_x" type="number" min="0" style="width:68px;padding:3px 5px;background:#181a20;color:#fff;border:1px solid #3c4252;border-radius:4px;">
         <span style="color:#b0b7c3;">Y:</span>
         <input id="__fh_y" type="number" min="0" style="width:68px;padding:3px 5px;background:#181a20;color:#fff;border:1px solid #3c4252;border-radius:4px;">
+        <span id="__fh_screen_lbl" style="color:#7bed9f;font-size:11px;"></span>
       </div>
       <div style="display:flex;gap:6px;align-items:center;">
         <span style="color:#b0b7c3;">Số lần:</span>
@@ -86,11 +83,17 @@
   const coordsBox = hud.querySelector("#__fh_coords_box");
   const xInput = hud.querySelector("#__fh_x");
   const yInput = hud.querySelector("#__fh_y");
+  const screenLbl = hud.querySelector("#__fh_screen_lbl");
   const countInput = hud.querySelector("#__fh_count");
   const delayInput = hud.querySelector("#__fh_delay");
   const confirmRow = hud.querySelector("#__fh_actions_confirm");
   const runRow = hud.querySelector("#__fh_actions_run");
   const progressEl = hud.querySelector("#__fh_progress");
+
+  let baseClientX = 0;
+  let baseClientY = 0;
+  let baseScreenX = 0;
+  let baseScreenY = 0;
 
   chrome.storage.local.get(["count", "delayMs"], (cfg) => {
     if (typeof cfg.count === "number") countInput.value = cfg.count;
@@ -117,6 +120,17 @@
     setTimeout(() => ring.remove(), 600);
   }
 
+  function currentScreenCoords() {
+    const cx = Number(xInput.value) || 0;
+    const cy = Number(yInput.value) || 0;
+    return {
+      x: cx,
+      y: cy,
+      sx: Math.round(baseScreenX + (cx - baseClientX)),
+      sy: Math.round(baseScreenY + (cy - baseClientY)),
+    };
+  }
+
   function enterPickMode() {
     pickerLayer.style.display = "block";
     hoverBadge.style.display = "block";
@@ -127,17 +141,22 @@
     msgEl.innerHTML = "Bước 1: Di chuột từ từ vào nút cần bấm rồi <b>click 1 lần</b>.";
   }
 
-  function enterConfirmMode(x, y) {
+  function enterConfirmMode(cx, cy, sx, sy) {
     pickerLayer.style.display = "none";
     hoverBadge.style.display = "none";
-    xInput.value = x;
-    yInput.value = y;
-    showMarker(x, y);
+    baseClientX = cx;
+    baseClientY = cy;
+    baseScreenX = sx;
+    baseScreenY = sy;
+    xInput.value = cx;
+    yInput.value = cy;
+    screenLbl.textContent = `(${sx},${sy})`;
+    showMarker(cx, cy);
     coordsBox.style.display = "block";
     confirmRow.style.display = "flex";
     runRow.style.display = "none";
-    msgEl.innerHTML = "Bước 2: Kiểm tra vòng ngắm màu cam tại toạ độ, chỉnh nhẹ nếu lệch rồi bấm <b>Xác nhận & Auto</b>.";
-    chrome.storage.local.set({ x, y });
+    msgEl.innerHTML = "Bước 2: Kiểm tra vòng ngắm màu cam tại toạ độ rồi bấm <b>Xác nhận & Auto</b>.";
+    chrome.storage.local.set({ x: cx, y: cy, sx, sy });
   }
 
   pickerLayer.addEventListener("mousemove", (e) => {
@@ -151,17 +170,20 @@
   pickerLayer.addEventListener("mousedown", (e) => {
     e.preventDefault();
     e.stopPropagation();
-    const x = Math.round(e.clientX);
-    const y = Math.round(e.clientY);
-    enterConfirmMode(x, y);
+    enterConfirmMode(
+      Math.round(e.clientX),
+      Math.round(e.clientY),
+      Math.round(e.screenX),
+      Math.round(e.screenY)
+    );
   });
 
   [xInput, yInput].forEach((inp) => {
     inp.addEventListener("input", () => {
-      const x = Number(xInput.value) || 0;
-      const y = Number(yInput.value) || 0;
+      const { x, y, sx, sy } = currentScreenCoords();
+      screenLbl.textContent = `(${sx},${sy})`;
       showMarker(x, y);
-      chrome.storage.local.set({ x, y });
+      chrome.storage.local.set({ x, y, sx, sy });
     });
   });
 
@@ -173,22 +195,25 @@
   });
 
   hud.querySelector("#__fh_start").addEventListener("click", () => {
-    const x = Number(xInput.value) || 0;
-    const y = Number(yInput.value) || 0;
+    const { x, y, sx, sy } = currentScreenCoords();
     const total = Math.max(1, Number(countInput.value) || 30);
     const delayMs = Math.max(100, Number(delayInput.value) || 1000);
-    chrome.storage.local.set({ x, y, count: total, delayMs });
+    chrome.storage.local.set({ x, y, sx, sy, count: total, delayMs });
 
     confirmRow.style.display = "none";
     coordsBox.style.display = "none";
     runRow.style.display = "flex";
     progressEl.textContent = `Đang chạy: 0/${total} tại (${x}, ${y})`;
-    msgEl.textContent = "Đang tự động click vào vòng ngắm...";
+    msgEl.textContent = "Đang auto click thật qua hệ thống...";
 
     chrome.runtime.sendMessage({
       type: "startAutoClickFromTab",
       x,
       y,
+      sx,
+      sy,
+      screenW: window.screen.width,
+      screenH: window.screen.height,
       total,
       delayMs,
     });
